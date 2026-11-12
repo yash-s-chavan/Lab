@@ -1,0 +1,42 @@
+# QPI pipeline configuration: every setting for a run lives here.
+#
+# Each material starts from `defaults`; anything under `materials.<name>` overrides it.
+# k-space window sizes are in the material's NATIVE unit:
+#   lattice models (Graphene, h-BN, ...)  -> k·a   (dimensionless)
+#   free-electron models (Parabolic_Cu111) -> 1/Å
+# Every saved file stores k in BOTH units regardless.
+
+paths:
+  data: data          # relative to this file
+  outputs: outputs
+
+# materials processed by `run all`
+run:
+  - Graphene
+  - Parabolic_Cu111
+
+defaults:
+  grid:
+    n: 512            # N x N uniform grid; keep a multiple of 128
+    k_half: 9.0       # window = [-k_half, k_half) in native units
+  slicing:
+    shape: gaussian   # gaussian | lorentzian
+    width: 0.05       # eV  (sigma for gaussian, eta for lorentzian)
+  qpi:
+    save_size: 256    # stored QPI maps are block-averaged to this size
+    mask_bz: false    # true: zero the slice outside the first BZ before correlating
+
+materials:
+  Graphene: {}        # uses defaults; energies come from the material's built-in range
+
+  Parabolic_Cu111:
+    grid:
+      k_half: 1.0     # 1/Å; the ring is thinner than a pixel at k_half = 2
+    slicing:
+      shape: lorentzian
+      width: 0.02
+
+  # Example of overriding model parameters and the energy sweep:
+  # GaAs:
+  #   params: {mc: 2.0, mv: 0.7}
+  #   energies: {band: cond, start: 0.75, stop: 4.0, step: 0.05}

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qpi"
+version = "0.1.0"
+description = "Band structures -> constant-energy slices -> QPI maps, and ML inversion of QPI"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy",
+    "scipy",
+    "matplotlib",
+    "pillow",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+ml = ["torch"]
+
+[tool.setuptools]
+packages = ["qpipe"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
