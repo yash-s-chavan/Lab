@@ -41,7 +41,38 @@ materials:
     viz:
       k_view: 0.45
 
-  # Example of overriding model parameters and the energy sweep:
+  # Example of overriding model parameters and the energy sweep (GaAs is commented out):
   # GaAs:
   #   params: {mc: 2.0, mv: 0.7}
   #   energies: {band: cond, start: 0.75, stop: 4.0, step: 0.05}
+
+# ---------------------------------------------------------------------------
+# Machine learning (python -m ml ...). Stage 1: parabolic band (circles).
+# All k values in 1/Å.
+ml:
+  dataset: parabolic
+  run_name: parabolic_v1
+  input_transform: sqrt      # sqrt | log | none  (compresses the bright q = 0 peak)
+  data:
+    n_out: 128               # ML image size (slices and QPI maps)
+    n_calc: 256              # computed on a finer grid, then block-averaged to n_out
+    k_half: 0.5              # slice window +-0.5 1/Å  ->  QPI window +-1.0 1/Å
+    kF_train: [0.06, 0.30]   # circle radii seen in training (also val / test)
+    kF_ood_small: [0.03, 0.06]   # smaller than anything in training
+    kF_ood_large: [0.30, 0.40]   # larger than anything in training
+    m_eff: [0.25, 0.70]      # random effective mass (m_e)
+    E0: [-0.60, -0.30]       # random band bottom (eV)
+    eta: [0.01, 0.04]        # random Lorentzian width (eV)
+    n: {train: 2000, val: 200, test: 200, ood_small: 150, ood_large: 150}
+    seed: 0                  # the cu111 split is added automatically (real parameters)
+  model:
+    base_channels: 16
+    depth: 4
+  train:
+    mode: supervised         # supervised | physics (physics = consistency loss only)
+    epochs: 30
+    batch_size: 32
+    lr: 1.0e-3
+    loss_weights: {bce: 1.0, dice: 1.0, physics: 0.0}
+    device: auto             # auto picks cuda > mps (Mac GPU) > cpu
+    seed: 0

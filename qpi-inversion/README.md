@@ -56,6 +56,44 @@ ds.k("ka"), ds.k("invA")               # k axis in either unit
 plot_frame(ds, energy=1.5)
 ```
 
+## Machine learning (`ml/`)
+
+Stage 1 is the parabolic band: every slice is one centred circle, so the radius can be
+checked against the exact k_F. Settings live in the `ml:` section of `config.yaml`.
+
+```bash
+pip install torch                      # once
+python -m ml train --smoke             # 1-minute check that everything runs
+python -m ml all                       # make data -> train (30 epochs) -> evaluate
+python -m ml train --mode physics --run parabolic_physics   # no true slices used
+python -m ml evaluate --run parabolic_physics
+```
+
+| file | does |
+|---|---|
+| `ml/data.py` | synthetic (QPI, slice) pairs with random m*, E0, η, k_F; splits by k_F |
+| `ml/model.py` | small U-Net |
+| `ml/losses.py` | pixel losses (BCE + Dice) and the physics-consistency loss |
+| `ml/train.py` | training loop; writes `runs/<run>/model.pt`, `history.json` |
+| `ml/metrics.py` | pixel error, contour overlap, radius error vs k_F, QPI consistency |
+| `ml/evaluate.py` | writes `runs/<run>/results.npz` + `summary.json` (read by the dashboard) |
+
+Splits: `train/val/test` (k_F in the training range), `ood_small` / `ood_large`
+(circles smaller / larger than any seen in training), `cu111` (real Cu(111) parameters).
+
+## Dashboard (`dashboard/`)
+
+```bash
+pip install streamlit
+streamlit run dashboard/app.py          # opens in the browser
+python -m dashboard.demo_run            # optional: FAKE runs to preview the layout
+```
+
+Tabs: the problem (Cu(111) slice → QPI) · the data · accuracy vs circle size ·
+explorer (input | truth | prediction | error for any sample) · compare two runs.
+Every figure is a plain matplotlib function in `dashboard/figures.py`, so the same plots
+can be saved for slides. Demo runs (`runs/DEMO_*`) are flagged in red; delete them any time.
+
 ## Dataset file
 
 `data/<material>.npz`: `energies`, `k_ka`, `k_invA`, `q_ka`, `q_invA`, `E_band`, `slices`
