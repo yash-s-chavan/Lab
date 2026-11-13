@@ -32,6 +32,11 @@ def _circle(ax, r, **kw):
 
 def _image(ax, img, axis, title, unit_label, cmap=CMAP, **kw):
     im = ax.imshow(img, origin="lower", extent=_edges(axis), cmap=cmap, **kw)
+    # beyond the image's own window (when axes are widened), use the colormap's "zero" colour
+    if cmap == CMAP:
+        ax.set_facecolor("black")
+    elif cmap == ERR_CMAP:
+        ax.set_facecolor(plt.get_cmap(ERR_CMAP)(0.5))
     ax.set_title(title, fontsize=11)
     ax.set_xlabel(f"{unit_label}$_x$ (1/Å)", fontsize=9)
     ax.set_ylabel(f"{unit_label}$_y$ (1/Å)", fontsize=9)
@@ -46,25 +51,27 @@ def problem_figure(ds, energy):
     E = ds.energies[i]
     kF = float(k_fermi_parabolic(E, **ds.params))
     k, q = ds.k("invA"), ds.q("invA")
-    view = 0.45
+    lim = 0.9                      # SAME axis range on both panels: the QPI ring looks 2x the circle
 
     fig, ax = plt.subplots(1, 3, figsize=(16, 4.8), gridspec_kw={"width_ratios": [1, 1, 1.25]})
     _image(ax[0], ds.slices[i], k, f"constant-energy slice at E = {E:+.2f} eV", "k", vmin=0, vmax=1)
     _circle(ax[0], kF, color="cyan", ls="--", lw=1)
-    ax[0].set_xlim(-view, view); ax[0].set_ylim(-view, view)
+    ax[0].set_facecolor("black")
 
     shown = transform_input(ds.qpi[i].astype(float))
-    _image(ax[1], shown, q, "QPI map (what STM measures)", "q")
+    _image(ax[1], shown, q, "QPI map", "q")
     _circle(ax[1], 2 * kF, color="cyan", ls="--", lw=1)
-    ax[1].set_xlim(-2 * view, 2 * view); ax[1].set_ylim(-2 * view, 2 * view)
+    _circle(ax[1], kF, color="white", ls=":", lw=1, alpha=0.7)
+    for a in ax[:2]:
+        a.set_xlim(-lim, lim); a.set_ylim(-lim, lim)
 
-    c, p = radial_profile(ds.qpi[i].astype(float), q, max_q=2 * view)
+    c, p = radial_profile(ds.qpi[i].astype(float), q, max_q=lim)
     sel = c > 0.02
     ax[2].plot(c[sel], p[sel] / p[sel].max(), color="#3b4a63", lw=2)
     ax[2].axvline(2 * kF, color="#0f9d76", ls="--", lw=1.5, label=f"2k$_F$ = {2 * kF:.3f} 1/Å")
     ax[2].axvline(kF, color="#9aa3b2", ls=":", lw=1.5, label=f"k$_F$ = {kF:.3f} 1/Å")
     ax[2].set_xlabel("|q| (1/Å)"); ax[2].set_ylabel("QPI intensity (radial average, scaled)")
-    ax[2].set_title("the ring sits at 2k$_F$: QPI size encodes the slice size", fontsize=11)
+    ax[2].set_title("QPI radial profile", fontsize=11)
     ax[2].legend(frameon=False); ax[2].set_ylim(0, 1.1)
     for s in ("top", "right"):
         ax[2].spines[s].set_visible(False)
@@ -95,15 +102,19 @@ def kf_histogram(r):
 
 
 def example_pairs(r, rows):
-    """A few (QPI input, true slice) pairs side by side. rows: indices into r."""
+    """A few (QPI input, true slice) pairs side by side. rows: indices into r.
+    QPI and slice share the same axes, so the QPI disk is visibly twice the circle."""
     fig, ax = plt.subplots(2, len(rows), figsize=(3.2 * len(rows), 6.4))
     ax = np.atleast_2d(ax).reshape(2, len(rows))
+    lim = float(np.abs(r["q_axis"]).max())
     for j, i in enumerate(rows):
         s = r["split_names"][r["split"][i]]
         _image(ax[0, j], transform_input(r["x"][i].astype(float)), r["q_axis"],
                f"QPI input\n{SPLIT_LABELS.get(s, s)}", "q")
         _image(ax[1, j], r["y"][i].astype(float), r["k_axis"],
                f"true slice, k$_F$ = {r['kF'][i]:.3f}", "k", vmin=0, vmax=1)
+        for a in ax[:, j]:
+            a.set_xlim(-lim, lim); a.set_ylim(-lim, lim)
     fig.tight_layout()
     return fig
 
@@ -126,7 +137,7 @@ def accuracy_figure(r, splits=None):
             m |= split_mask(r, s)
         ax[1].scatter(r["kF"][m], 100 * r["m_radius_err_floor"][m], s=14, marker="x",
                       color="#c4cad4", lw=0.8, zorder=0,
-                      label="measurement limit (same ruler on the true slice)")
+                      label="measurement limit (true slice)")
         ax[1].legend(frameon=False, fontsize=8, loc="lower left")
     for s in splits:
         m = split_mask(r, s)
@@ -140,7 +151,7 @@ def accuracy_figure(r, splits=None):
     ax[0].set_xlabel("true k$_F$ (1/Å)"); ax[0].set_ylabel("predicted k$_F$ (1/Å)")
     ax[0].set_title("predicted vs true circle radius", fontsize=11)
     ax[1].set_xlabel("true k$_F$ (1/Å)"); ax[1].set_ylabel("radius error (%)")
-    ax[1].set_title("where it goes wrong (shaded = training range)", fontsize=11)
+    ax[1].set_title("radius error vs k$_F$ (shaded: training range)", fontsize=11)
     ax[0].legend(frameon=False, fontsize=8)
     fig.tight_layout()
     return fig
@@ -176,8 +187,10 @@ def inspector_row(r, i):
     lim = max(np.abs(p - y).max(), 1e-3)
     im = _image(ax[3], p - y, k, "error: predicted − true", "k", cmap=ERR_CMAP, vmin=-lim, vmax=lim)
     fig.colorbar(im, ax=ax[3], fraction=0.046, pad=0.04).ax.tick_params(labelsize=8)
-    for a, axis in zip(ax, (q, k, k, k)):
-        half = min(abs(axis[0]), 2.6 * (2 * kF if axis is q else kF) + 0.05)
+    # one zoom for all four panels (sized to the QPI's 2kF ring), so the slice circle
+    # visibly comes out half the size of the QPI ring
+    half = min(float(np.abs(q).max()), max(2.6 * 2 * kF, 0.15))
+    for a in ax:
         a.set_xlim(-half, half); a.set_ylim(-half, half)
     fig.tight_layout()
     return fig
@@ -232,7 +245,7 @@ def compare_error_curves(ra, rb, splits):
         x, y = binned_error(r, splits)
         ax.plot(x, y, "o-", color=c, lw=2, ms=4, label=r["run"])
     ax.set_xlabel("true k$_F$ (1/Å)"); ax.set_ylabel("median |radius error| (%)")
-    ax.set_title("radius error vs circle size, both runs (shaded = training range)", fontsize=11)
+    ax.set_title("median radius error vs k$_F$ (shaded: training range)", fontsize=11)
     ax.legend(frameon=False)
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
