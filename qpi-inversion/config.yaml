@@ -4,13 +4,13 @@
 # k-space window sizes are in the material's NATIVE unit:
 #   lattice models (Graphene, h-BN, ...)  -> k·a   (dimensionless)
 #   free-electron models (Parabolic_Cu111) -> 1/Å
-# Every saved file stores k in BOTH units regardless.
+# Every saved file stores k and q in BOTH units regardless.
 
 paths:
   data: data          # relative to this file
   outputs: outputs
 
-# materials processed by `run all`
+# materials processed by `python -m qpipe run all`
 run:
   - Graphene
   - Parabolic_Cu111
@@ -23,8 +23,11 @@ defaults:
     shape: gaussian   # gaussian | lorentzian
     width: 0.05       # eV  (sigma for gaussian, eta for lorentzian)
   qpi:
-    save_size: 256    # stored QPI maps are block-averaged to this size
+    save_size: 256    # stored QPI maps are block-averaged to this size (null = full 2n)
     mask_bz: false    # true: zero the slice outside the first BZ before correlating
+  viz:
+    fps: 8
+    k_view: null      # zoom: show slices in +-k_view, QPI in +-2*k_view (null = whole window)
 
 materials:
   Graphene: {}        # uses defaults; energies come from the material's built-in range
@@ -35,6 +38,8 @@ materials:
     slicing:
       shape: lorentzian
       width: 0.02
+    viz:
+      k_view: 0.45
 
   # Example of overriding model parameters and the energy sweep:
   # GaAs:

@@ -8,7 +8,7 @@ from .materials import get_material
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = PROJECT_ROOT / "config.yaml"
-SECTIONS = ("grid", "slicing", "qpi")
+SECTIONS = ("grid", "slicing", "qpi", "viz")
 
 
 def deep_merge(base, override):

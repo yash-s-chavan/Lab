@@ -11,10 +11,16 @@ quasiparticle-interference (QPI) map, the Fourier transform of STM conductance m
 ## Layout
 
 ```
-config.yaml      every setting for a run (grid, line shape, energies, QPI options)
+config.yaml      every setting for a run (grid, line shape, energies, QPI, plots)
 qpipe/           the pipeline package
   materials.py   band models in one registry (6 lattice models + parabolic Cu(111))
-  grid.py        uniform FFT-ready k-grids, k stored in both k·a and 1/Å
+  grid.py        uniform FFT-ready k-grids, k available in both k·a and 1/Å
+  lattice.py     Brillouin zones, high-symmetry points, K-K' vectors (k·a)
+  slicing.py     band -> slices (gaussian | lorentzian, peak-normalised)
+  qpi.py         slices -> QPI maps (zero-padded autocorrelation)
+  io.py          the standard dataset file (save_dataset / load_dataset)
+  viz.py         slice | QPI animations and single frames
+  pipeline.py    runs the steps in order
   config.py      loads config.yaml, resolves per-material settings
   __main__.py    command line:  python -m qpipe <command>
 tests/           validation (incl. exact match against the original scripts)
@@ -30,6 +36,31 @@ pip install -e ".[dev]"     # from this folder; makes `qpipe` importable anywher
 python -m qpipe info        # list materials and the resolved config
 python -m pytest            # run all checks
 ```
+
+## Running
+
+```bash
+python -m qpipe run Graphene           # -> data/Graphene.npz, outputs/Graphene.gif
+python -m qpipe run all                # every material in config.yaml `run:`
+python -m qpipe run all --no-plots
+```
+
+In Python / notebooks:
+
+```python
+from qpipe import load_dataset
+from qpipe.viz import plot_frame
+ds = load_dataset("data/Graphene.npz")
+ds.slices.shape, ds.qpi.shape          # (n_E, 512, 512), (n_E, 256, 256)
+ds.k("ka"), ds.k("invA")               # k axis in either unit
+plot_frame(ds, energy=1.5)
+```
+
+## Dataset file
+
+`data/<material>.npz`: `energies`, `k_ka`, `k_invA`, `q_ka`, `q_invA`, `E_band`, `slices`
+(peak-normalised), `qpi` (C(q=0) = 1), plus JSON metadata recording the material, line shape,
+parameters and the full resolved config used to make it.
 
 ## Adding a material
 

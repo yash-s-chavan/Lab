@@ -34,6 +34,7 @@ class Material:
     params: dict           # default model parameters
     energies: dict         # default sweep: band, start, stop, step
     description: str = ""
+    fermi_radius: callable = None   # optional analytic contour radius kF(E, **params), native units
 
     def evaluate(self, KX, KY, **overrides):
         """Return (E_cond, E_val) on the given k arrays (native units)."""
@@ -48,7 +49,7 @@ class Material:
 
 
 def register(name, *, native_unit="ka", a_A, lattice, energies,
-             has_valence=True, description=""):
+             has_valence=True, description="", fermi_radius=None):
     if native_unit not in UNITS:
         raise ValueError(f"native_unit must be one of {UNITS}")
 
@@ -57,7 +58,8 @@ def register(name, *, native_unit="ka", a_A, lattice, energies,
         params = {k: v.default for k, v in sig.parameters.items()
                   if v.default is not inspect.Parameter.empty}
         MATERIALS[name] = Material(name, fn, native_unit, float(a_A), lattice,
-                                   has_valence, params, dict(energies), description)
+                                   has_valence, params, dict(energies), description,
+                                   fermi_radius)
         return fn
     return deco
 
@@ -141,18 +143,18 @@ def cu_metal(KX, KY, t=1.0):
 HB2M = 3.81  # hbar^2 / 2 m_e  (eV Å^2)
 
 
+def k_fermi_parabolic(E, m_eff=0.4, E0=-0.45):
+    """Analytic circle radius (1/Å) of the parabolic band at energy E."""
+    return np.sqrt(np.maximum(np.asarray(E) - E0, 0.0) * m_eff / HB2M)
+
+
 @register("Parabolic_Cu111", native_unit="invA", a_A=2.556, lattice="free",
-          has_valence=False,
+          has_valence=False, fermi_radius=k_fermi_parabolic,
           energies=dict(band="cond", start=-0.40, stop=0.50, step=0.02),
           description="parabolic surface state, Cu(111) parameters "
                       "(a_A = Cu(111) surface lattice constant, used for unit conversion)")
 def parabolic_cu111(KX, KY, m_eff=0.4, E0=-0.45):
     return E0 + HB2M / m_eff * (KX ** 2 + KY ** 2), None
-
-
-def k_fermi_parabolic(E, m_eff=0.4, E0=-0.45):
-    """Analytic circle radius (1/Å) of the parabolic band at energy E."""
-    return np.sqrt(np.maximum(E - E0, 0.0) * m_eff / HB2M)
 
 
 def summary():
