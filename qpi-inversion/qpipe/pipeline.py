@@ -1,3 +1,4 @@
+
 """The forward pipeline:  material -> grid -> bands -> slices -> QPI -> dataset file (+ plots).
 
     from qpipe import load_config
@@ -73,7 +74,7 @@ def run_material(cfg, name, plots=True, verbose=True):
         from .viz import animate
         v = material_config(cfg, name).get("viz", {})
         files = animate(ds, cfg["_paths"]["outputs"] / name, fps=v.get("fps", 8),
-                        k_view=v.get("k_view"))
+                        k_view=v.get("k_view"), same_scale=v.get("same_scale", True))
         if verbose:
             print("  animation: " + ", ".join(str(f) for f in files))
     if verbose:
@@ -83,3 +84,4 @@ def run_material(cfg, name, plots=True, verbose=True):
 
 def run(cfg, names, plots=True, verbose=True):
     return [run_material(cfg, n, plots, verbose) for n in names]
+

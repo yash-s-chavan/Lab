@@ -33,8 +33,13 @@ def _qpi_vmax(img, q, q_view):
     return v if v > 0 else 1.0
 
 
-def _setup(ds, k_view=None):
-    """Build the two-panel figure. Returns (fig, update(i))."""
+def _setup(ds, k_view=None, same_scale=True):
+    """Build the two-panel figure. Returns (fig, update(i)).
+
+    same_scale=True (default): both panels use the SAME axis range (the QPI's), so the
+    2kF ring visibly comes out twice the size of the kF circle. False: the slice panel
+    is zoomed to half the QPI range, which makes the two look the same size.
+    """
     mat = MATERIALS.get(ds.material)
     unit = ds.native_unit
     k, q = ds.k(), ds.q()
@@ -62,12 +67,21 @@ def _setup(ds, k_view=None):
     if mat is not None and mat.fermi_radius is not None:
         (r0,) = a0.plot([], [], "c--", lw=1, label=r"$k_F$ (analytic)")
         (r1,) = a1.plot([], [], "c--", lw=1, label=r"$2k_F$ (analytic)")
-        rings = (r0, r1)
+        rings = [r0, r1]
+        if same_scale:      # the kF circle on the QPI panel too, for direct comparison
+            (r2,) = a1.plot([], [], ":", color="white", lw=1, alpha=0.7,
+                            label=r"$k_F$ (for comparison)")
+            rings.append(r2)
         a0.legend(loc="upper right", fontsize=8)
     if len(sv) or rings:
         a1.legend(loc="upper right", fontsize=8)
 
-    if k_view:
+    if same_scale:
+        lim = q_view or np.abs(q).max()
+        for a in (a0, a1):
+            a.set_xlim(-lim, lim); a.set_ylim(-lim, lim)
+        a0.set_facecolor("black")         # area outside the k window, same as empty slice
+    elif k_view:
         a0.set_xlim(-k_view, k_view); a0.set_ylim(-k_view, k_view)
         a1.set_xlim(-q_view, q_view); a1.set_ylim(-q_view, q_view)
     lab = UNIT_LABELS[unit]
@@ -84,6 +98,8 @@ def _setup(ds, k_view=None):
             kF = float(mat.fermi_radius(E, **ds.params))
             rings[0].set_data(kF * np.cos(t), kF * np.sin(t))
             rings[1].set_data(2 * kF * np.cos(t), 2 * kF * np.sin(t))
+            if len(rings) > 2:
+                rings[2].set_data(kF * np.cos(t), kF * np.sin(t))
         sup.set_text(f"{ds.material}   E = {E:+.3f} eV   ({ds.lineshape}, width {ds.width} eV)")
         return im0, im1, sup
 
@@ -91,22 +107,22 @@ def _setup(ds, k_view=None):
     return fig, update
 
 
-def plot_frame(ds, energy=None, index=None, k_view=None):
+def plot_frame(ds, energy=None, index=None, k_view=None, same_scale=True):
     """One slice | QPI frame, chosen by energy (nearest) or index."""
     if index is None:
         index = int(np.argmin(np.abs(ds.energies - (energy if energy is not None else 0.0))))
-    fig, update = _setup(ds, k_view)
+    fig, update = _setup(ds, k_view, same_scale)
     update(index)
     return fig
 
 
-def animate(ds, path, fps=8, k_view=None):
+def animate(ds, path, fps=8, k_view=None, same_scale=True):
     """Save the full energy sweep as a GIF (and an MP4 alongside if ffmpeg exists)."""
     if matplotlib.get_backend().lower() not in ("agg", "pdf", "svg", "ps"):
         plt.switch_backend("Agg")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig, update = _setup(ds, k_view)
+    fig, update = _setup(ds, k_view, same_scale)
     anim = FuncAnimation(fig, update, frames=len(ds.energies), blit=False)
     anim.save(path.with_suffix(".gif"), writer=PillowWriter(fps=fps))
     written = [path.with_suffix(".gif")]

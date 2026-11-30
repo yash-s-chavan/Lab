@@ -8,3 +8,8 @@ __pycache__/
 venv/
 .idea/
 .DS_Store
+
+# AI assistant / tooling files (local only, not part of the project)
+CLAUDE.md
+.claude/
+.mcp.json

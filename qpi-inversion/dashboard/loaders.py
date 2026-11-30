@@ -1,3 +1,4 @@
+
 """Find and load runs, results and pipeline data (no Streamlit here, so it is testable)."""
 import json
 from pathlib import Path
@@ -98,6 +99,29 @@ def common_indices(ra, rb, split):
     db = dict(zip(rb["index"][ib], ib))
     shared = sorted(set(da) & set(db), key=lambda d: ra["kF"][da[d]])
     return np.array([da[d] for d in shared], int), np.array([db[d] for d in shared], int)
+
+
+OUTPUTS = ROOT / "outputs"
+
+
+def list_pipeline_datasets():
+    """Materials that have been run through the forward pipeline (data/<name>.npz)."""
+    return sorted(p.stem for p in DATA.glob("*.npz")) if DATA.exists() else []
+
+
+def animation_files(name):
+    """(mp4 path or None, gif path or None) for a material's pipeline animation."""
+    mp4, gif = OUTPUTS / f"{name}.mp4", OUTPUTS / f"{name}.gif"
+    return (mp4 if mp4.exists() else None), (gif if gif.exists() else None)
+
+
+def viz_settings(name):
+    """k_view / same_scale for a material, from config.yaml (defaults if unknown)."""
+    from qpipe import load_config, material_config
+    try:
+        return material_config(load_config(), name).get("viz", {})
+    except KeyError:
+        return {}
 
 
 def load_cu111():

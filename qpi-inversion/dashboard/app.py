@@ -1,3 +1,4 @@
+
 """QPI inversion dashboard.   streamlit run dashboard/app.py   (from the project folder)
 
 Layout only: every figure comes from dashboard/figures.py, every file from loaders.py.
@@ -29,9 +30,10 @@ def get_results(run, mtime):            # mtime: reload automatically after a re
     return L.load_results(run)
 
 
-@st.cache_data(show_spinner="building Cu(111) data...")
-def get_cu111():
-    return L.load_cu111()
+@st.cache_data(show_spinner="loading pipeline data...", max_entries=3)
+def get_dataset(name, mtime):
+    from qpipe import load_dataset
+    return load_dataset(L.DATA / f"{name}.npz")
 
 
 def results(run):
@@ -54,12 +56,47 @@ def set_label(s):
     return L.SPLIT_LABELS.get(s, s)
 
 
+def render_animations():
+    """Pipeline animations: step through energies with a slider, or play the GIF / MP4."""
+    from qpipe.viz import plot_frame
+    names = L.list_pipeline_datasets()
+    if not names:
+        st.info("No pipeline data yet. Run `python -m qpipe run all`.")
+        return
+    c1, c2 = st.columns([1, 3])
+    name = c1.selectbox("Material", names, key="anim_material")
+    ds = get_dataset(name, (L.DATA / f"{name}.npz").stat().st_mtime)
+    v = L.viz_settings(name)
+    energies = [round(float(e), 4) for e in ds.energies]
+    E = c2.select_slider("Energy (eV)", options=energies, value=energies[len(energies) // 2],
+                         key=f"anim_E_{name}")        # per-material key: value always valid
+    show(plot_frame(ds, energy=E, k_view=v.get("k_view"), same_scale=v.get("same_scale", True)))
+    st.caption(f"frame {energies.index(E) + 1} of {len(energies)} · {ds.lineshape}, "
+               f"width {ds.width} eV")
+
+    mp4, gif = L.animation_files(name)
+    if not (mp4 or gif):
+        st.info(f"No animation file yet. Run `python -m qpipe run {name}`.")
+        return
+    st.subheader("Full sweep")
+    available = [(lab, p) for lab, p in (("MP4", mp4), ("GIF", gif)) if p]
+    for t, (lab, p) in zip(st.tabs([lab for lab, _ in available]), available):
+        with t:
+            if lab == "MP4":
+                st.video(str(p))
+            else:
+                st.image(str(p))
+            st.caption(str(p.relative_to(L.ROOT)))
+
+
 # ------------------------------------------------------------------ sidebar
 st.sidebar.title("QPI inversion")
 runs = L.list_runs()
-if not runs:
+if not runs:                              # no ML runs yet: the animations still work
     st.sidebar.warning("No evaluated runs.")
-    st.info("No results yet. Run `python -m ml all`, or `python -m dashboard.demo_run` for fake preview data.")
+    st.info("No ML results yet. Run `python -m ml all`, or `python -m dashboard.demo_run` for "
+            "fake preview data. Pipeline animations are below.")
+    render_animations()
     st.stop()
 
 run = st.sidebar.selectbox("Run", runs)
@@ -76,7 +113,7 @@ if r["is_demo"]:
     st.error("DEMO run: fake predictions, not results.")
 
 eval_sets = [s for s in r["split_names"] if s != "train"]
-tabs = st.tabs(["Overview", "Explorer", "Compare", "Data", "Cu(111) forward model", "Training"])
+tabs = st.tabs(["Overview", "Explorer", "Compare", "Data", "Animations", "Training"])
 
 # ------------------------------------------------------------------ overview
 with tabs[0]:
@@ -156,12 +193,9 @@ with tabs[3]:
             picks.append(o[len(o) // 2])
     show(F.example_pairs(r, picks))
 
-# ------------------------------------------------------------------ forward model
+# ------------------------------------------------------------------ animations
 with tabs[4]:
-    cu = get_cu111()
-    E = st.select_slider("Energy (eV)", options=[round(float(e), 3) for e in cu.energies],
-                         value=round(float(cu.energies[np.argmin(np.abs(cu.energies))]), 3))
-    show(F.problem_figure(cu, E))
+    render_animations()
 
 # ------------------------------------------------------------------ training
 with tabs[5]:
