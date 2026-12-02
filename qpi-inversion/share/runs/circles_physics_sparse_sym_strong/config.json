@@ -1,0 +1,105 @@
+{
+  "run": "circles_physics_sparse_sym_strong",
+  "ml": {
+    "dataset": "parabolic",
+    "run_name": "parabolic_v1",
+    "input_transform": "sqrt",
+    "data": {
+      "n_out": 128,
+      "n_calc": 256,
+      "k_half": 0.5,
+      "kF_train": [
+        0.06,
+        0.3
+      ],
+      "kF_ood_small": [
+        0.03,
+        0.06
+      ],
+      "kF_ood_large": [
+        0.3,
+        0.4
+      ],
+      "m_eff": [
+        0.25,
+        0.7
+      ],
+      "E0": [
+        -0.6,
+        -0.3
+      ],
+      "eta": [
+        0.01,
+        0.04
+      ],
+      "n": {
+        "train": 2000,
+        "val": 200,
+        "test": 200,
+        "ood_small": 150,
+        "ood_large": 150
+      },
+      "seed": 0
+    },
+    "model": {
+      "base_channels": 16,
+      "depth": 4
+    },
+    "train": {
+      "mode": "supervised",
+      "epochs": 20,
+      "batch_size": 32,
+      "lr": 0.001,
+      "loss_weights": {
+        "bce": 1.0,
+        "dice": 1.0,
+        "physics": 0.0
+      },
+      "physics_weights": {
+        "physics": 1.0,
+        "sparsity": 0.0,
+        "peak": 0.0,
+        "tv": 0.0,
+        "support": 0.0,
+        "symmetry": 0.0
+      },
+      "support_threshold": 0.01,
+      "device": "auto",
+      "seed": 0
+    }
+  },
+  "train": {
+    "mode": "physics",
+    "epochs": 30,
+    "batch_size": 32,
+    "lr": 0.001,
+    "loss_weights": {
+      "bce": 1.0,
+      "dice": 1.0,
+      "physics": 0.0
+    },
+    "physics_weights": {
+      "physics": 1.0,
+      "sparsity": 0.0,
+      "peak": 0.0,
+      "tv": 0.0,
+      "support": 0.0,
+      "symmetry": 0.0
+    },
+    "support_threshold": 0.01,
+    "device": "auto",
+    "seed": 0
+  },
+  "loss_weights": {
+    "physics": 1.0,
+    "sparsity": 0.01,
+    "peak": 0.001,
+    "tv": 0.0,
+    "support": 0.0,
+    "symmetry": 0.01
+  },
+  "device": "mps",
+  "n_train": 2000,
+  "n_val": 200,
+  "dataset": "/Users/yashchavan/PycharmProjects/Lab/qpi-inversion/data/ml/parabolic.npz"
+}

@@ -7,6 +7,7 @@ and writes, in runs/<run>/:
     summary.json   mean / median / p90 of each metric per split
 """
 import json
+from pathlib import Path
 import numpy as np
 import torch
 
@@ -41,7 +42,7 @@ def evaluate(cfg=None, run=None, verbose=True):
     run = run or ml["run_name"]
     model, rcfg, device = load_model(cfg, run)
     transform = rcfg["ml"]["input_transform"]
-    data = load_ml_data(dataset_path(cfg))
+    data = load_ml_data(Path(rcfg.get("dataset") or dataset_path(cfg)))   # the run's own dataset
 
     idx = []
     for s in data["split_names"]:
@@ -65,15 +66,18 @@ def evaluate(cfg=None, run=None, verbose=True):
     np.savez_compressed(
         rd / "results.npz", index=idx, split=split, split_names=np.array(data["split_names"]),
         x=xs, y=ys, pred=preds.astype(np.float16), k_axis=data["k_axis"], q_axis=data["q_axis"],
-        **{p: data[p][idx] for p in PARAMS}, **{f"m_{k}": v for k, v in metrics.items()})
+        **{p: data[p][idx] for p in PARAMS if p in data}, **{f"m_{k}": v for k, v in metrics.items()})
     (rd / "summary.json").write_text(json.dumps(summary, indent=2))
 
     if verbose:
-        print(f"run '{run}'   |radius error| (floor)   IoU    consistency (floor)")
+        print(f"run '{run}'   |radius error| (floor)  centred   IoU   drift  IoU aligned"
+              f"   consistency (floor)")
         for s, v in summary["splits"].items():
             print(f"  {s:10s} n={v['n']:4d}   {100 * v['radius_err']['median']:5.2f}% "
-                  f"({100 * v['radius_err_floor']['median']:5.2f}%)   "
-                  f"{v['iou']['median']:.3f}   {v['consistency']['median']:.2e} "
+                  f"({100 * v['radius_err_floor']['median']:5.2f}%)  "
+                  f"{100 * v['radius_err_centred']['median']:6.2f}%   "
+                  f"{v['iou']['median']:.3f}  {v['drift_px']['median']:4.1f}px  "
+                  f"{v['iou_aligned']['median']:.3f}       {v['consistency']['median']:.2e} "
                   f"({v['consistency_floor']['median']:.2e})")
         print("  floor = the same measurement on the TRUE slice (best the pixel grid allows)")
         print(f"saved {rd / 'results.npz'}")

@@ -1,11 +1,15 @@
 """python -m ml <command>   (run from the project folder)
 
-    make-data                       synthetic dataset -> data/ml/<dataset>.npz
-    train    [--run NAME] [--epochs N] [--mode supervised|physics] [--smoke]
+    make-data [--dataset parabolic|graphene]   synthetic dataset -> data/ml/<dataset>.npz
+    train    [--run NAME] [--epochs N] [--mode supervised|physics] [--smoke] [--w TERM=VALUE ...]
     evaluate [--run NAME]
     all      [--run NAME] [--epochs N] [--mode ...] [--smoke]
 
 --smoke trains for 2 epochs on 64 samples: a 1-minute check that everything runs.
+--w overrides one loss weight (repeatable), e.g.
+    python -m ml train --mode physics --run circles_physics_sparse --w sparsity=1e-2 --w peak=1e-3
+--dataset picks the synthetic set for make-data/train/all (default: ml.dataset in config.yaml);
+evaluate always uses the dataset the run was trained on.
 """
 import argparse
 
@@ -16,17 +20,23 @@ def main():
     p = argparse.ArgumentParser(prog="ml")
     p.add_argument("--config", default=None)
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("make-data")
+    md = sub.add_parser("make-data")
+    md.add_argument("--dataset", choices=["parabolic", "graphene"])
     for name in ("train", "all"):
         s = sub.add_parser(name)
+        s.add_argument("--dataset", choices=["parabolic", "graphene"])
         s.add_argument("--run")
         s.add_argument("--epochs", type=int)
         s.add_argument("--mode", choices=["supervised", "physics"])
         s.add_argument("--smoke", action="store_true", help="2 epochs on 64 samples")
+        s.add_argument("--w", action="append", default=[], metavar="TERM=VALUE",
+                       help="override a loss weight (bce, dice, physics, sparsity, peak, tv, support, symmetry)")
     e = sub.add_parser("evaluate")
     e.add_argument("--run")
     args = p.parse_args()
     cfg = load_config(args.config)
+    if getattr(args, "dataset", None):
+        cfg["ml"]["dataset"] = args.dataset
 
     if args.cmd == "make-data":
         from .data import make_dataset
@@ -40,7 +50,12 @@ def main():
             make_dataset(cfg)
         run = args.run or ("smoke_test" if args.smoke else None)
         epochs = 2 if args.smoke else args.epochs
-        rd = train(cfg, run=run, epochs=epochs, mode=args.mode, limit=64 if args.smoke else None)
+        weights = {}
+        for item in args.w:
+            term, _, value = item.partition("=")
+            weights[term.strip()] = float(value)
+        rd = train(cfg, run=run, epochs=epochs, mode=args.mode, limit=64 if args.smoke else None,
+                   weights=weights)
         if args.cmd == "all" or args.smoke:
             from .evaluate import evaluate
             evaluate(cfg, run=rd.name)

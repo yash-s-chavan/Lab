@@ -11,7 +11,11 @@ from matplotlib.lines import Line2D
 from qpipe.qpi import radial_profile
 from qpipe.materials import k_fermi_parabolic
 from ml.data import transform_input
-from .loaders import SPLIT_LABELS, split_mask, train_range
+from .loaders import SPLIT_LABELS, split_mask, train_range, is_circles, size_key
+
+
+def _size_label(r, i):
+    return f"k$_F$ = {r['kF'][i]:.3f}" if is_circles(r) else f"E = {r['E'][i]:.2f} eV"
 
 CMAP = "magma"
 ERR_CMAP = "RdBu_r"
@@ -87,13 +91,15 @@ def kf_histogram(r):
         ax.axvspan(*rng, color=TRAIN_SHADE, alpha=0.08, lw=0)
         ax.text(np.mean(rng), 1.02, "training range", transform=ax.get_xaxis_transform(),
                 ha="center", color=TRAIN_SHADE, fontsize=9)
-    bins = np.linspace(r["kF"].min() * 0.9, r["kF"].max() * 1.02, 45)
+    v = size_key(r)
+    bins = np.linspace(v.min() * 0.9, v.max() * 1.02, 45)
     for s in r["split_names"]:
         m = split_mask(r, s)
         if m.any():
-            ax.hist(r["kF"][m], bins=bins, histtype="stepfilled", alpha=0.55,
+            ax.hist(v[m], bins=bins, histtype="stepfilled", alpha=0.55,
                     color=SPLIT_COLORS.get(s), label=f"{SPLIT_LABELS.get(s, s)} ({m.sum()})")
-    ax.set_xlabel("circle radius k$_F$ (1/Å)"); ax.set_ylabel("samples")
+    ax.set_xlabel("circle radius k$_F$ (1/Å)" if is_circles(r) else "energy E (eV)")
+    ax.set_ylabel("samples")
     ax.legend(frameon=False, fontsize=8, ncol=3, loc="upper right")
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
@@ -112,7 +118,7 @@ def example_pairs(r, rows):
         _image(ax[0, j], transform_input(r["x"][i].astype(float)), r["q_axis"],
                f"QPI input\n{SPLIT_LABELS.get(s, s)}", "q")
         _image(ax[1, j], r["y"][i].astype(float), r["k_axis"],
-               f"true slice, k$_F$ = {r['kF'][i]:.3f}", "k", vmin=0, vmax=1)
+               f"true slice, {_size_label(r, i)}", "k", vmin=0, vmax=1)
         for a in ax[:, j]:
             a.set_xlim(-lim, lim); a.set_ylim(-lim, lim)
     fig.tight_layout()
@@ -177,19 +183,22 @@ def inspector_row(r, i):
     """QPI input | true slice | predicted slice | error map for one sample."""
     x, y, p = r["x"][i].astype(float), r["y"][i].astype(float), r["pred"][i].astype(float)
     k, q = r["k_axis"], r["q_axis"]
+    circles = is_circles(r)
     kF, kp = float(r["kF"][i]), float(r["m_radius_pred"][i])
     fig, ax = plt.subplots(1, 4, figsize=(18, 4.6))
     _image(ax[0], transform_input(x), q, "QPI input", "q")
-    _circle(ax[0], 2 * kF, color="cyan", ls="--", lw=0.8)
-    _image(ax[1], y, k, f"true slice (k$_F$ = {kF:.3f})", "k", vmin=0, vmax=1)
-    _image(ax[2], p, k, f"predicted slice (k$_F$ = {kp:.3f})", "k", vmin=0, vmax=1)
-    _circle(ax[2], kF, color="cyan", ls="--", lw=0.8)
+    _image(ax[1], y, k, f"true slice ({_size_label(r, i)})", "k", vmin=0, vmax=1)
+    _image(ax[2], p, k, f"predicted slice (k$_F$ = {kp:.3f})" if circles else
+           f"predicted slice (drift {r['m_drift_px'][i]:.1f} px)", "k", vmin=0, vmax=1)
+    if circles:
+        _circle(ax[0], 2 * kF, color="cyan", ls="--", lw=0.8)
+        _circle(ax[2], kF, color="cyan", ls="--", lw=0.8)
     lim = max(np.abs(p - y).max(), 1e-3)
     im = _image(ax[3], p - y, k, "error: predicted − true", "k", cmap=ERR_CMAP, vmin=-lim, vmax=lim)
     fig.colorbar(im, ax=ax[3], fraction=0.046, pad=0.04).ax.tick_params(labelsize=8)
     # one zoom for all four panels (sized to the QPI's 2kF ring), so the slice circle
     # visibly comes out half the size of the QPI ring
-    half = min(float(np.abs(q).max()), max(2.6 * 2 * kF, 0.15))
+    half = min(float(np.abs(q).max()), max(2.6 * 2 * kF, 0.15)) if circles else float(np.abs(q).max())
     for a in ax:
         a.set_xlim(-half, half); a.set_ylim(-half, half)
     fig.tight_layout()
@@ -221,15 +230,18 @@ def compare_rows(ra, ia, rb, ib):
     y = ra["y"][ia].astype(float)
     k = ra["k_axis"]
     kF = float(ra["kF"][ia])
+    circles = is_circles(ra)
     pa, pb = ra["pred"][ia].astype(float), rb["pred"][ib].astype(float)
     lim = max(np.abs(pa - y).max(), np.abs(pb - y).max(), 1e-3)
     fig, ax = plt.subplots(1, 5, figsize=(20, 4.4))
-    _image(ax[0], y, k, f"true slice (k$_F$ = {kF:.3f})", "k", vmin=0, vmax=1)
-    _image(ax[1], pa, k, f"{ra['run']}\nk$_F$ = {ra['m_radius_pred'][ia]:.3f}", "k", vmin=0, vmax=1)
-    _image(ax[2], pb, k, f"{rb['run']}\nk$_F$ = {rb['m_radius_pred'][ib]:.3f}", "k", vmin=0, vmax=1)
+    _image(ax[0], y, k, f"true slice ({_size_label(ra, ia)})", "k", vmin=0, vmax=1)
+    for a, r, j in ((ax[1], ra, ia), (ax[2], rb, ib)):
+        sub = (f"k$_F$ = {r['m_radius_pred'][j]:.3f}" if circles
+               else f"drift {r['m_drift_px'][j]:.1f} px")
+        _image(a, r["pred"][j].astype(float), k, f"{r['run']}\n{sub}", "k", vmin=0, vmax=1)
     _image(ax[3], pa - y, k, f"{ra['run']} error", "k", cmap=ERR_CMAP, vmin=-lim, vmax=lim)
     _image(ax[4], pb - y, k, f"{rb['run']} error", "k", cmap=ERR_CMAP, vmin=-lim, vmax=lim)
-    half = min(abs(k[0]), 2.6 * kF + 0.05)
+    half = min(abs(k[0]), 2.6 * kF + 0.05) if circles else abs(k[0])
     for a in ax:
         a.set_xlim(-half, half); a.set_ylim(-half, half)
     fig.tight_layout()

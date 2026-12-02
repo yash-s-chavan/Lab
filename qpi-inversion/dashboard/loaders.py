@@ -1,12 +1,24 @@
 
 """Find and load runs, results and pipeline data (no Streamlit here, so it is testable)."""
 import json
+import os
 from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-RUNS = ROOT / "runs"
-DATA = ROOT / "data"
+SHARE = ROOT / "share"      # small committed snapshot (dashboard/export_share.py), for the web copy
+
+# Snapshot mode: forced with QPI_SHARE=1, automatic when runs/ is missing (Streamlit Cloud).
+SNAPSHOT = bool(os.environ.get("QPI_SHARE")) or not (ROOT / "runs").exists()
+BASE = SHARE if SNAPSHOT else ROOT
+RUNS = BASE / "runs"
+DATA = BASE / "data"
+OUTPUTS = BASE / "outputs"
+
+
+def snapshot_info():
+    """Contents of share/info.json (export date, samples per split), or {}."""
+    return _json(SHARE / "info.json", {}) if SNAPSHOT else {}
 
 METRIC_LABELS = {
     "radius_err": "radius error",
@@ -51,7 +63,24 @@ def _json(path, default):
 
 
 def split_mask(r, split):
+    if split not in r["split_names"]:              # e.g. graphene runs have no cu111 set
+        return np.zeros(len(r["split"]), bool)
     return r["split"] == r["split_names"].index(split)
+
+
+def is_circles(r):
+    """True for circle (parabolic) runs. Other datasets (graphene) have no k_F, so the
+    circle-only radius metrics are NaN and are hidden."""
+    return "kF" in r and bool(np.isfinite(r["kF"]).any())
+
+
+def dataset_name(r):
+    return r["config"].get("ml", {}).get("dataset", "parabolic")
+
+
+def size_key(r):
+    """What samples are ordered by: k_F for circles, energy otherwise."""
+    return r["kF"] if is_circles(r) else r["E"]
 
 
 def sample_order(r, split, sort):
@@ -61,7 +90,9 @@ def sample_order(r, split, sort):
         return idx[np.argsort(-np.abs(r["m_radius_err"][idx]))]
     if sort == "worst contour overlap":
         return idx[np.argsort(r["m_iou"][idx])]
-    return idx[np.argsort(r["kF"][idx])]                      # k_F, small to large
+    if sort == "most drift":
+        return idx[np.argsort(-r["m_drift_px"][idx])]
+    return idx[np.argsort(size_key(r)[idx])]                  # k_F (or energy), small to large
 
 
 def summary_table(r):
@@ -70,6 +101,16 @@ def summary_table(r):
     for s in r["split_names"]:
         m = split_mask(r, s)
         if not m.any():
+            continue
+        if not is_circles(r):
+            rows.append({
+                "split": SPLIT_LABELS.get(s, s), "samples": int(m.sum()),
+                "energy range (eV)": f"{r['E'][m].min():.2f} – {r['E'][m].max():.2f}",
+                "median overlap (IoU)": f"{np.median(r['m_iou'][m]):.3f}",
+                "median drift": f"{np.median(r['m_drift_px'][m]):.1f} px",
+                "median IoU, drift undone": f"{np.median(r['m_iou_aligned'][m]):.3f}",
+                "median QPI consistency": f"{np.median(r['m_consistency'][m]):.1e}",
+            })
             continue
         err = np.abs(r["m_radius_err"][m]) * 100
         row = {
@@ -87,6 +128,8 @@ def summary_table(r):
 
 
 def train_range(r):
+    if not is_circles(r):
+        return None
     tr = r["kF"][split_mask(r, "train")]
     return (float(tr.min()), float(tr.max())) if len(tr) else None
 
@@ -97,11 +140,9 @@ def common_indices(ra, rb, split):
     ib = np.flatnonzero(split_mask(rb, split))
     da = dict(zip(ra["index"][ia], ia))
     db = dict(zip(rb["index"][ib], ib))
-    shared = sorted(set(da) & set(db), key=lambda d: ra["kF"][da[d]])
+    key = size_key(ra)
+    shared = sorted(set(da) & set(db), key=lambda d: key[da[d]])
     return np.array([da[d] for d in shared], int), np.array([db[d] for d in shared], int)
-
-
-OUTPUTS = ROOT / "outputs"
 
 
 def list_pipeline_datasets():

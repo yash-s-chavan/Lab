@@ -17,7 +17,17 @@ from .data import ml_settings, dataset_path, make_dataset, load_ml_data, split_i
 from .losses import compute_loss
 from .model import UNet, count_parameters
 
-MODE_WEIGHTS = {"physics": {"bce": 0.0, "dice": 0.0, "physics": 1.0}}
+
+
+def loss_weights(t, overrides=None):
+    """Weights for this run: physics mode -> physics_weights, otherwise loss_weights.
+    `overrides` ({term: value}, e.g. from --w) are applied on top."""
+    if t["mode"] == "physics":
+        w = dict(t.get("physics_weights") or {"physics": 1.0})
+    else:
+        w = dict(t["loss_weights"])
+    w.update(overrides or {})
+    return w
 
 
 def get_device(pref="auto"):
@@ -40,14 +50,16 @@ def run_dir(cfg, run):
     return cfg["_paths"]["data"].parent / "runs" / run
 
 
-def train(cfg=None, run=None, epochs=None, mode=None, limit=None, verbose=True):
+def train(cfg=None, run=None, epochs=None, mode=None, limit=None, weights=None,
+          verbose=True):
     ml, cfg = ml_settings(cfg)
     t = dict(ml["train"])
     if epochs is not None:
         t["epochs"] = epochs
     if mode is not None:
         t["mode"] = mode
-    weights = MODE_WEIGHTS.get(t["mode"], t["loss_weights"])
+    weights = loss_weights(t, weights)
+    support_threshold = t.get("support_threshold", 0.01)
     run = run or ml["run_name"]
     transform = ml["input_transform"]
 
@@ -57,6 +69,7 @@ def train(cfg=None, run=None, epochs=None, mode=None, limit=None, verbose=True):
         make_dataset(cfg)
     data = load_ml_data(path)
     tr, va = split_index(data, "train"), split_index(data, "val")
+    k_axis = data["k_axis"]
     if limit:                       # quick smoke test on a few samples
         tr, va = tr[:limit], va[:max(limit // 4, 4)]
 
@@ -85,7 +98,7 @@ def train(cfg=None, run=None, epochs=None, mode=None, limit=None, verbose=True):
         sums, n = {}, 0
         for x, y, x_raw in train_dl:
             x, y, x_raw = x.to(device), y.to(device), x_raw.to(device)
-            loss, parts = compute_loss(model(x), y, x_raw, weights, transform)
+            loss, parts = compute_loss(model(x), y, x_raw, weights, transform, support_threshold, k_axis)
             opt.zero_grad()
             loss.backward()
             opt.step()
@@ -99,7 +112,7 @@ def train(cfg=None, run=None, epochs=None, mode=None, limit=None, verbose=True):
         with torch.no_grad():
             for x, y, x_raw in val_dl:
                 x, y, x_raw = x.to(device), y.to(device), x_raw.to(device)
-                loss, parts = compute_loss(model(x), y, x_raw, weights, transform)
+                loss, parts = compute_loss(model(x), y, x_raw, weights, transform, support_threshold, k_axis)
                 for k, v in {"loss": loss, **parts}.items():
                     sums[k] = sums.get(k, 0.0) + v.item() * len(x)
                 n += len(x)

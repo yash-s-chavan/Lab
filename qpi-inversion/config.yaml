@@ -50,8 +50,8 @@ materials:
 # Machine learning (python -m ml ...). Stage 1: parabolic band (circles).
 # All k values in 1/Å.
 ml:
-  dataset: parabolic
-  run_name: parabolic_v1
+  dataset: parabolic         # parabolic | graphene  (or --dataset on the command line)
+  run_name: circles_supervised
   input_transform: sqrt      # sqrt | log | none  (compresses the bright q = 0 peak)
   data:
     n_out: 128               # ML image size (slices and QPI maps)
@@ -65,6 +65,17 @@ ml:
     eta: [0.01, 0.04]        # random Lorentzian width (eV)
     n: {train: 2000, val: 200, test: 200, ood_small: 150, ood_large: 150}
     seed: 0                  # the cu111 split is added automatically (real parameters)
+  data_graphene:             # six pockets at K/K' (no circle about k = 0); saved in 1/Å
+    n_out: 128
+    n_calc: 256
+    k_half: 5.5              # k·a: whole first zone (|K| = 4.19), no neighbouring-zone copies
+    E_train: [0.6, 2.0]      # eV above the Dirac point (pockets ~3 to ~10 px, triangular at high E)
+    E_ood_small: [0.35, 0.6] # smaller pockets than in training
+    E_ood_large: [2.0, 2.5]  # larger, more triangular (pockets merge at E = t, ~2.7 eV)
+    t: [2.5, 3.0]            # random hopping (eV); real graphene ~2.7
+    eta: [0.10, 0.30]        # Lorentzian width (eV); ~1-3 fine pixels across the line
+    n: {train: 2000, val: 200, test: 200, ood_small: 150, ood_large: 150}
+    seed: 0
   model:
     base_channels: 16
     depth: 4
@@ -73,6 +84,12 @@ ml:
     epochs: 20
     batch_size: 32
     lr: 1.0e-3
-    loss_weights: {bce: 1.0, dice: 1.0, physics: 0.0}
+    loss_weights: {bce: 1.0, dice: 1.0, physics: 0.0}     # used by mode: supervised
+    # used by mode: physics. Penalties: sparsity (thinner rings), peak (max = 1),
+    # tv (smooth edges), support (dark where the QPI is dark), symmetry (p(k) = p(-k),
+    # stops drift; set 0 for magnetic materials). The physics term is ~1e-4, so useful
+    # penalty weights are small: try 1e-4 ... 1e-2.
+    physics_weights: {physics: 1.0, sparsity: 0.0, peak: 0.0, tv: 0.0, support: 0.0, symmetry: 0.0}
+    support_threshold: 0.01  # input QPI value (C(0) = 1) below which the slice must be dark
     device: auto             # auto picks cuda > mps (Mac GPU) > cpu
     seed: 0

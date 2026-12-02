@@ -1,0 +1,12 @@
+{
+ "exported": "2026-12-02",
+ "per_split": 20,
+ "runs": [
+  "circles_physics",
+  "circles_physics_sparse",
+  "circles_physics_sparse_sym_strong",
+  "circles_physics_sparse_sym_weak",
+  "circles_supervised",
+  "graphene_physics"
+ ]
+}

@@ -4,7 +4,8 @@ import pytest
 
 from qpipe import load_config
 from ml.data import ParabolicGenerator, make_dataset, load_ml_data, split_index, transform_input
-from ml.metrics import per_sample, radius_from_slice, qpi_of_slice, iou
+from ml.metrics import (per_sample, radius_from_slice, qpi_of_slice, iou, centred, symmetry_err,
+                        best_shift, slide)
 from qpipe.qpi import ring_radius
 
 
@@ -85,3 +86,73 @@ def test_qpi_of_slice_matches_generator(gen):
     c = qpi_of_slice(y.astype(np.float64))
     assert np.mean((transform_input(c) - transform_input(x.astype(np.float64))) ** 2) < 2e-3
     assert iou(y, y) == 1.0
+
+
+def test_centred_radius_ignores_shift(gen):
+    """A ring of the right size in the wrong place: the plain ruler is fooled, the centred one isn't."""
+    kF = 0.2
+    _, y, _ = gen.pair(kF, m_eff=0.4, E0=-0.45, eta=0.02)
+    moved = np.roll(y, (7, -5), axis=(0, 1))
+    dk = gen.k_axis[1] - gen.k_axis[0]
+    assert abs(radius_from_slice(moved, gen.k_axis) - kF) > 2 * dk
+    assert radius_from_slice(centred(moved), gen.k_axis) == pytest.approx(kF, abs=dk)
+
+
+def _shapes(gen):
+    """Slices of different shapes, all obeying E(k) = E(-k): ring, ellipse, two pockets
+    at +K and -K (graphene-like, nothing at the centre)."""
+    KX, KY = np.meshgrid(gen.k_axis, gen.k_axis, indexing="xy")
+    ellipse = 0.05 ** 2 / ((np.sqrt((KX / 0.3) ** 2 + (KY / 0.15) ** 2) - 1) ** 2 + 0.05 ** 2)
+    pockets = (np.exp(-((KX - 0.25) ** 2 + (KY - 0.1) ** 2) / 0.03 ** 2)
+               + np.exp(-((KX + 0.25) ** 2 + (KY + 0.1) ** 2) / 0.03 ** 2))
+    ring = gen.pair(0.2, m_eff=0.4, E0=-0.45, eta=0.02)[1]
+    return {"ring": ring, "ellipse": ellipse / ellipse.max(), "pockets": pockets / pockets.max()}
+
+
+@pytest.mark.parametrize("name", ["ring", "ellipse", "pockets"])
+def test_symmetry_small_for_true_shapes_large_when_shifted(gen, name):
+    y = _shapes(gen)[name]
+    moved = np.roll(y, (5, -3), axis=(0, 1))
+    assert symmetry_err(y, gen.k_axis) < 0.05 * symmetry_err(moved, gen.k_axis)
+
+
+def test_symmetry_exact_for_smooth_pattern(gen):
+    """Smooth pattern (no pixel-scale detail): the flip through k = 0 is exact."""
+    assert symmetry_err(_shapes(gen)["pockets"], gen.k_axis) < 1e-12
+
+
+def test_single_off_centre_pocket_breaks_symmetry(gen):
+    KX, KY = np.meshgrid(gen.k_axis, gen.k_axis, indexing="xy")
+    one = np.exp(-((KX - 0.25) ** 2 + (KY - 0.1) ** 2) / 0.03 ** 2)
+    assert symmetry_err(one, gen.k_axis) > 1e-3
+
+
+@pytest.mark.parametrize("name", ["ring", "ellipse", "pockets"])
+def test_drift_and_aligned_iou_any_shape(gen, name):
+    y = _shapes(gen)[name]
+    moved = slide(y, 6, -4)
+    assert best_shift(moved, y) == (-6, 4)
+    assert iou(slide(moved, *best_shift(moved, y)), y) == pytest.approx(1.0)
+
+
+def test_graphene_dataset(tmp_path):
+    """Graphene: six pockets at K/K' (nothing at k = 0), symmetric under k -> -k,
+    QPI normalised like the parabolic set, splits by energy."""
+    cfg = load_config()
+    cfg["ml"]["dataset"] = "graphene"
+    cfg["ml"]["data_graphene"]["n"] = {"train": 4, "val": 2, "test": 2, "ood_small": 2, "ood_large": 2}
+    cfg["_paths"] = {"data": tmp_path / "data", "outputs": None}
+    d = load_ml_data(make_dataset(cfg, verbose=False))
+    assert d["split_names"] == ["train", "val", "test", "ood_small", "ood_large"]
+    assert np.isnan(d["kF"]).all()                         # no circle radius for graphene
+    y, x = d["y"].astype(float), d["x"].astype(float)
+    n = y.shape[1]
+    assert np.allclose(y.max(axis=(1, 2)), 1, atol=1e-3)
+    peak = x.reshape(len(x), -1).argmax(axis=1)             # brightest QPI pixel: q = 0
+    assert (peak == (n // 2) * n + n // 2).all() and x.max() <= 1
+    assert y[:, n//2 - 4:n//2 + 4, n//2 - 4:n//2 + 4].max() < 0.05   # empty zone centre
+    tr = split_index(d, "train")
+    for i in tr:
+        assert symmetry_err(y[i], d["k_axis"]) < 1e-3       # a 2 px drift gives ~3e-2
+    E_lo, E_hi = cfg["ml"]["data_graphene"]["E_train"]
+    assert (d["E"][tr] >= E_lo).all() and (d["E"][tr] <= E_hi).all()

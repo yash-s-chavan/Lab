@@ -1,4 +1,7 @@
-"""Synthetic training data for the parabolic stage (numpy only).
+"""Synthetic training data (numpy only). Two datasets, chosen by ml.dataset / --dataset:
+    parabolic   circles about k = 0 (Cu(111)-like), below
+    graphene    six pockets at the zone corners K/K' (GrapheneGenerator; no circle, no
+                single centre), the first test that the method is not circle-specific
 
 Each sample is one (QPI map, slice) pair from the parabolic band
     E(k) = E0 + (hbar^2/2m*) k^2
@@ -26,7 +29,7 @@ from qpipe.slicing import lorentzian
 from qpipe.qpi import autocorrelate, block_average, downsample_axis, q_axis
 
 SPLITS = ("train", "val", "test", "ood_small", "ood_large", "cu111")
-PARAMS = ("kF", "m_eff", "E0", "E", "eta")
+PARAMS = ("kF", "m_eff", "E0", "E", "eta", "t")   # NaN where a dataset has no such parameter
 
 
 def ml_settings(cfg=None):
@@ -37,6 +40,7 @@ def ml_settings(cfg=None):
 
 
 def dataset_path(cfg):
+    """data/ml/<ml.dataset>.npz (set ml.dataset, or pass --dataset, to switch)."""
     ml, _ = ml_settings(cfg)
     return cfg["_paths"]["data"] / "ml" / f"{ml['dataset']}.npz"
 
@@ -93,33 +97,108 @@ class ParabolicGenerator:
         return x, y, {"kF": kF, "m_eff": m, "E0": E0, "E": E, "eta": eta}
 
 
-def make_dataset(cfg=None, verbose=True):
-    ml, cfg = ml_settings(cfg)
+class GrapheneGenerator:
+    """Graphene conduction band: at energy E the slice is six small pockets at the zone
+    corners K/K' (round at low E, triangular as E grows). Random hopping t, energy E and
+    Lorentzian width eta; splits by energy (so pocket size), like kF for the circles.
+
+    Computed in k·a (graphene's native unit) and saved in 1/Å like the parabolic set.
+    Window +-k_half k·a holds the whole first zone (corners at |K| = 4.19); the next copies
+    of the pockets start at 2|K| = 8.4, outside even the window's corners.
+    No circle about k = 0, so kF (and the circle-only radius metrics) are NaN here."""
+    splits = ("train", "val", "test", "ood_small", "ood_large")
+
+    def __init__(self, d):
+        self.mat = get_material("Graphene")
+        self.n_calc, self.n_out = int(d["n_calc"]), int(d["n_out"])
+        if self.n_calc % self.n_out:
+            raise ValueError("n_calc must be a multiple of n_out")
+        self.grid = make_grid(self.mat, self.n_calc, d["k_half"])
+        self.KX, self.KY = self.grid.KX, self.grid.KY
+        k = self.grid.k_invA
+        self.k_axis = downsample_axis(k, self.n_out)                       # 1/Å
+        self.q_axis = downsample_axis(q_axis(k), self.n_out)               # 1/Å
+
+    def pair(self, E, t, eta):
+        Ec, _ = self.mat.evaluate(self.KX, self.KY, t=t)
+        A = lorentzian(Ec - E, eta)
+        C = autocorrelate(A)
+        C /= C[self.n_calc, self.n_calc]
+        x = block_average(C, self.n_out)
+        y = block_average(A, self.n_out)
+        y /= y.max()
+        return x, y
+
+    def split(self, name, d, rng):
+        E_range = d["E_train"] if name in ("train", "val", "test") else d[f"E_{name}"]
+        n = int(d["n"][name])
+        E = rng.uniform(*E_range, n)
+        t = rng.uniform(*d["t"], n)
+        eta = rng.uniform(*d["eta"], n)
+        x = np.empty((n, self.n_out, self.n_out), np.float16)
+        y = np.empty_like(x)
+        for i in range(n):
+            x[i], y[i] = self.pair(E[i], t[i], eta[i])
+        nan = np.full(n, np.nan)
+        return x, y, {"kF": nan, "m_eff": nan, "E0": nan, "E": E, "eta": eta, "t": t}
+
+
+def _parabolic_splits(ml, cfg, rng):
     d = ml["data"]
     gen = ParabolicGenerator(d)
-    rng = np.random.default_rng(d.get("seed", 0))
     ranges = {"train": d["kF_train"], "val": d["kF_train"], "test": d["kF_train"],
               "ood_small": d["kF_ood_small"], "ood_large": d["kF_ood_large"]}
-
-    xs, ys, labels, params = [], [], [], {p: [] for p in PARAMS}
     for s in SPLITS:
         if s == "cu111":
             x, y, prm = gen.cu111_split(cfg)
         else:
             x, y, prm = gen.random_split(int(d["n"][s]), ranges[s], d, rng)
-        xs.append(x); ys.append(y); labels.append(np.full(len(x), SPLITS.index(s), np.int8))
+        prm["t"] = np.full(len(x), np.nan)
+        yield s, x, y, prm
+    yield gen, d
+
+
+def _graphene_splits(ml, cfg, rng):
+    d = ml["data_graphene"]
+    gen = GrapheneGenerator(d)
+    for s in gen.splits:
+        x, y, prm = gen.split(s, d, rng)
+        yield s, x, y, prm
+    yield gen, d
+
+
+DATASETS = {"parabolic": _parabolic_splits, "graphene": _graphene_splits}
+
+
+def make_dataset(cfg=None, verbose=True):
+    ml, cfg = ml_settings(cfg)
+    name = ml["dataset"]
+    if name not in DATASETS:
+        raise KeyError(f"unknown ml.dataset {name!r}; choose from {sorted(DATASETS)}")
+    seed = (ml["data"] if name == "parabolic" else ml[f"data_{name}"]).get("seed", 0)
+    rng = np.random.default_rng(seed)
+
+    names, xs, ys, labels, params = [], [], [], [], {p: [] for p in PARAMS}
+    for item in DATASETS[name](ml, cfg, rng):
+        if len(item) == 2:                      # last item: the generator and its settings
+            gen, d = item
+            break
+        s, x, y, prm = item
+        names.append(s)
+        xs.append(x); ys.append(y); labels.append(np.full(len(x), len(names) - 1, np.int8))
         for p in PARAMS:
             params[p].append(prm[p])
         if verbose:
-            print(f"  {s:10s} {len(x):5d} samples   kF {prm['kF'].min():.3f}..{prm['kF'].max():.3f} 1/Å")
+            size = (f"kF {prm['kF'].min():.3f}..{prm['kF'].max():.3f} 1/Å" if name == "parabolic"
+                    else f"E {prm['E'].min():.2f}..{prm['E'].max():.2f} eV")
+            print(f"  {s:10s} {len(x):5d} samples   {size}")
 
     out = dataset_path(cfg)
     out.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
         out, x=np.concatenate(xs), y=np.concatenate(ys), split=np.concatenate(labels),
-        split_names=np.array(SPLITS), k_axis=gen.k_axis, q_axis=gen.q_axis,
-        meta_json=np.array(json.dumps({"dataset": ml["dataset"], "data": d,
-                                       "units": "1/Angstrom"})),
+        split_names=np.array(names), k_axis=gen.k_axis, q_axis=gen.q_axis,
+        meta_json=np.array(json.dumps({"dataset": name, "data": d, "units": "1/Angstrom"})),
         **{p: np.concatenate(v) for p, v in params.items()})
     if verbose:
         print(f"  saved {out}")
