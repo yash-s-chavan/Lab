@@ -10,6 +10,10 @@
                    physics-only model can drift; this measures it without assuming a shape.
     iou_aligned, mse_aligned   overlap / pixel error after undoing that slide:
                    "is the shape right, ignoring where it sits?"
+    lit_ratio      lit pixels (> 0.5) in prediction / in truth: > 1 = rings too thick,
+                   << 1 = dimmed or collapsed
+    tv_ratio       total variation (mean jump between neighbouring pixels) of prediction /
+                   of truth: > 1 = more jagged or dotted than the real slice
     symmetry_err   mean (p(k) - p(-k))^2: how far the prediction is from the
                    time-reversal rule E(k) = E(-k); symmetry_floor is the same for the TRUE
                    slice (not exactly 0 because of the pixel grid)
@@ -117,6 +121,11 @@ def slide(img, dr, dc):
     return out
 
 
+def tv(img):
+    """Total variation: mean |jump| between neighbouring pixels (same as losses.tv_penalty)."""
+    return float(np.abs(np.diff(img, axis=1)).mean() + np.abs(np.diff(img, axis=0)).mean())
+
+
 def iou(pred, true, thr=0.5):
     p, t = pred > thr, true > thr
     union = (p | t).sum()
@@ -129,7 +138,7 @@ def per_sample(preds, ys, xs, kF, k_axis, transform="sqrt"):
     out = {m: np.empty(n) for m in ("mse", "iou", "radius_pred", "radius_err", "radius_err_floor",
                                     "radius_err_centred", "centre_offset",
                                     "drift_px", "iou_aligned", "mse_aligned",
-                                    "symmetry_err", "symmetry_floor",
+                                    "symmetry_err", "symmetry_floor", "lit_ratio", "tv_ratio",
                                     "consistency", "consistency_floor")}
     dk = k_axis[1] - k_axis[0]
     for i in range(n):
@@ -149,6 +158,8 @@ def per_sample(preds, ys, xs, kF, k_axis, transform="sqrt"):
         out["mse_aligned"][i] = np.mean((pa - y) ** 2)
         out["symmetry_err"][i] = symmetry_err(p, k_axis)
         out["symmetry_floor"][i] = symmetry_err(y, k_axis)
+        out["lit_ratio"][i] = (p > 0.5).sum() / max((y > 0.5).sum(), 1)
+        out["tv_ratio"][i] = tv(p) / max(tv(y), 1e-12)
         out["consistency"][i] = np.mean((transform_input(qpi_of_slice(p), transform) - tx) ** 2)
         out["consistency_floor"][i] = np.mean((transform_input(qpi_of_slice(y), transform) - tx) ** 2)
     return out

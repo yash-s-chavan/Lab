@@ -66,6 +66,20 @@ def test_perfect_prediction_metrics(small_dataset):
     # a perfect prediction is exactly as good as the resolution floor
     np.testing.assert_allclose(m["radius_err"], m["radius_err_floor"])
     np.testing.assert_allclose(m["consistency"], m["consistency_floor"])
+    assert np.allclose(m["lit_ratio"], 1) and np.allclose(m["tv_ratio"], 1)
+
+
+def test_lit_and_tv_ratio_see_thick_and_dotted_rings(small_dataset):
+    d = small_dataset
+    i = split_index(d, "test")
+    y = d["y"][i].astype(np.float64)
+    thick = np.maximum(y, np.roll(y, 2, axis=-1))           # ring smeared sideways
+    dotted = y.copy()
+    dotted[..., ::4, :] = 0                                  # rows knocked out -> gaps
+    mt = per_sample(thick, y, d["x"][i], d["kF"][i], d["k_axis"])
+    md = per_sample(dotted, y, d["x"][i], d["kF"][i], d["k_axis"])
+    assert np.all(mt["lit_ratio"] > 1)
+    assert np.all(md["tv_ratio"] > 1)
 
 
 def test_bad_prediction_scores_badly(small_dataset):

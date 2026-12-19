@@ -65,6 +65,31 @@ Weak spots: ood_small 10% radius error (supervised 3%), large rings still dotted
 graphene_physics (physics-only, no penalties) test: IoU 0.08, drift 9.5 px, IoU aligned 0.47,
 lit 1.8×: right six-pocket pattern and size, but drifted and drawn as thick blobs.
 
+### Penalties: paused 2026-12-03 (to discuss with PI)
+
+Graphene, physics-only, test medians:
+
+| run | sparsity | symmetry | drift px | sym err | lit | IoU aligned |
+|---|---|---|---|---|---|---|
+| graphene_physics | 0 | 0 | 9.5 | 0.118 | 1.81 | 0.47 |
+| graphene_physics_sparse_sym | 1e-2 | 1e-3 | **1.0** | 0.009 | 0.22 | 0.17 |
+| graphene_physics_sparse_sym_cal | 2.5e-3 | 1.5e-4 | 7.2 | 0.071 | 1.20 | 0.46 |
+
+(peak 1e-3 in all.) Circles weights anchor the pockets but draw them dim (on-ring
+brightness 0.41; IoU at threshold 0.2 is 0.55 vs 0.40 unpenalised, so the shapes are
+better). The peak guard is gamed by a few saturated pixels. Lower weights fix brightness
+but the drift returns. Untested: sparsity 2.5e-3 + symmetry 1e-3.
+
+- The circles model applied to graphene (never trained on it) just copies the QPI spot
+  pattern (IoU aligned 0.05, consistency 150x worse): penalties shape training only.
+- **TV:** not swept. Probe: large rings already have true-level TV (ood_large 0.97),
+  so TV can't join the gaps in dotted rings; only small rings (1.36) have room.
+- **Tools:** `python -m ml probe --run R --term T` (gradient "pull" of each term vs physics,
+  term value on predictions vs true slices; no training) and `python -m ml sweep`
+  (batch train + val table with a fixed pass rule). Matching the pull carried sparsity
+  over sensibly; it under-weighted symmetry on graphene (measured on an already-drifted
+  model). Metrics `lit_ratio`, `tv_ratio` added.
+
 ## What is general vs circle-only (audit, 2026-12-02)
 
 Requirement: losses and metrics must work for any slice shape (ellipses, graphene's K/K'

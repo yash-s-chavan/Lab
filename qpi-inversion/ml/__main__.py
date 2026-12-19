@@ -16,6 +16,15 @@ import argparse
 from qpipe import load_config
 
 
+def parse_weights(items):
+    """["sparsity=1e-2", "peak=1e-3"] -> {"sparsity": 0.01, "peak": 0.001}"""
+    weights = {}
+    for item in items:
+        term, _, value = item.partition("=")
+        weights[term.strip()] = float(value)
+    return weights
+
+
 def main():
     p = argparse.ArgumentParser(prog="ml")
     p.add_argument("--config", default=None)
@@ -33,8 +42,29 @@ def main():
                        help="override a loss weight (bce, dice, physics, sparsity, peak, tv, support, symmetry)")
     e = sub.add_parser("evaluate")
     e.add_argument("--run")
+    pr = sub.add_parser("probe")
+    pr.add_argument("--run", required=True)
+    pr.add_argument("--term", default="tv")
+    sw = sub.add_parser("sweep")
+    sw.add_argument("--term", default="tv")
+    sw.add_argument("--values", nargs="+", type=float, required=True)
+    sw.add_argument("--base-w", nargs="*", default=[], metavar="TERM=VALUE")
+    sw.add_argument("--base-run", default="circles_physics_sparse_sym_weak")
+    sw.add_argument("--prefix", default="circles")
+    sw.add_argument("--epochs", type=int)
+    sw.add_argument("--smoke", action="store_true", help="2 epochs on 64 samples per value")
     args = p.parse_args()
     cfg = load_config(args.config)
+
+    if args.cmd == "probe":
+        from .probe import probe
+        probe(cfg, run=args.run, term=args.term)
+        return
+    if args.cmd == "sweep":
+        from .sweep import sweep
+        sweep(cfg, args.term, args.values, parse_weights(args.base_w), base_run=args.base_run,
+              prefix=args.prefix, epochs=args.epochs, smoke=args.smoke)
+        return
     if getattr(args, "dataset", None):
         cfg["ml"]["dataset"] = args.dataset
 
@@ -50,10 +80,7 @@ def main():
             make_dataset(cfg)
         run = args.run or ("smoke_test" if args.smoke else None)
         epochs = 2 if args.smoke else args.epochs
-        weights = {}
-        for item in args.w:
-            term, _, value = item.partition("=")
-            weights[term.strip()] = float(value)
+        weights = parse_weights(args.w)
         rd = train(cfg, run=run, epochs=epochs, mode=args.mode, limit=64 if args.smoke else None,
                    weights=weights)
         if args.cmd == "all" or args.smoke:

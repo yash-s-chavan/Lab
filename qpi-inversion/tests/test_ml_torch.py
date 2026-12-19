@@ -124,3 +124,18 @@ def test_train_physics_with_penalties(tiny_cfg):
     rd = train(tiny_cfg, run="t_pen", epochs=1, mode="physics", weights=w, verbose=False)
     h = json.loads((rd / "history.json").read_text())[-1]
     assert all(np.isfinite(h[f"val_{k}"]) for k in w)
+
+
+def test_probe_gives_finite_pulls(tmp_path):
+    """Smoke model -> probe returns finite gradient sizes and weight suggestions."""
+    from ml.data import make_dataset
+    from ml.train import train
+    from ml.probe import probe
+    cfg = load_config()
+    cfg["_paths"] = {"data": tmp_path / "data", "outputs": None}
+    cfg["ml"]["data"]["n"] = {"train": 16, "val": 8, "test": 4, "ood_small": 2, "ood_large": 2}
+    make_dataset(cfg, verbose=False)
+    train(cfg, run="probe_smoke", epochs=1, mode="physics", limit=16, verbose=False)
+    out = probe(cfg, run="probe_smoke", term="tv", verbose=False)
+    assert all(np.isfinite(v) and v > 0 for v in out["grad"].values())
+    assert all(np.isfinite(v) and v > 0 for v in out["suggest"].values())
