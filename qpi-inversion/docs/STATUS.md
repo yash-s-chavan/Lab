@@ -65,7 +65,36 @@ Weak spots: ood_small 10% radius error (supervised 3%), large rings still dotted
 graphene_physics (physics-only, no penalties) test: IoU 0.08, drift 9.5 px, IoU aligned 0.47,
 lit 1.8×: right six-pocket pattern and size, but drifted and drawn as thick blobs.
 
-### Penalties: paused 2026-12-03 (to discuss with PI)
+### Penalties: removed 2026-12-19 (code archived at git tag `penalties-v1`)
+
+Judged a failure overall (per-material weight tuning never converged; possibly too little
+test diversity / overfitting; worth revisiting). Replaced by constraints built into the model
+(`ml.model.symmetric`, `ml.model.peak_normalise`): the output is averaged with its flip
+through k = 0 (exact p(k) = p(-k), so no drift, no weight) and divided by its max. Peak
+normalisation hardly matters for the physics loss (already brightness-blind); symmetry
+should remove the drift; thickness is not addressed. Runs: `circles_physics_sym`,
+`graphene_physics_sym` (physics-only, 30 epochs). `probe`/`sweep` tools removed with the
+penalties.
+
+
+Test medians (physics-only, 30 epochs, symmetric + peak-normalised output):
+
+| run | set | radius err | drift px | IoU | lit vs true | consistency |
+|---|---|---|---|---|---|---|
+| circles_physics_sym | circles test / ood_small / ood_large / cu111 | 0.57% / 32% / 0.23% / 0.24% | 0 | 0.53 / 0.58 / 0.62 / 0.60 | 1.87× | 7.6e-5 |
+| graphene_physics_sym | graphene test / ood_small / ood_large | – | 0 | 0.55 / 0.47 / 0.52 | 1.83× | 3.6e-5 |
+| mixed_physics_sym (one model, both sets) | circles test / ood_small / ood_large / cu111 | 0.79% / 14% / 0.25% / 0.31% | 0 | 0.55 / 0.63 / 0.64 / 0.56 | 1.81× | 1.1e-5 |
+| mixed_physics_sym | graphene test / ood_small / ood_large | – | 5 / 0 / 10 | **0.00** / 0.53 / **0.00** | 0.98× | 1.1e-4 |
+
+- Symmetry removes drift on both sets with no tuning; graphene IoU 0.08 -> 0.55. Rings
+  still ~1.8x too thick (not addressed).
+- Mixed model (`--dataset mixed`, evaluated as `<run>_on_parabolic` / `_on_graphene`, same
+  samples as the single-shape runs): circles as good or better (ood_small 32% -> 14%), but
+  for graphene pockets bigger than the smallest it draws a **ring through the six K points**
+  (flat angular distribution at the right |k|) instead of six pockets: a circle-shaped local
+  minimum with 3x worse QPI consistency. Small pockets (ood_small) still come out right.
+
+Penalty results (kept for reference):
 
 Graphene, physics-only, test medians:
 
@@ -119,12 +148,12 @@ pockets), not assume a circle or a "centre of the shape".
    data, diagnose which constraints matter, possible hybrid (ML prediction as Fienup's
    starting guess). Support constraint can come from the data (slice extent ≈ half the
    QPI extent).
-2. **Penalties for the physics-only loss:** IMPLEMENTED (sparsity, peak, tv, support in
-   `ml/losses.py`; weights in `ml.train.physics_weights` or `--w`). Not yet trained/swept.
+2. ~~Penalties for the physics-only loss~~: tried, removed (tag `penalties-v1`); replaced by
+   built-in symmetric + peak-normalised output.
 3. **Combined loss** (bce + dice + physics) as a third run.
 4. **Physics-parameterised output** (predict k_F, η and render the slice) as a strong
    circle-specific comparison.
-5. **Extra inputs:** QPI at neighbouring energies (cheap, genuinely new information);
+5. **Extra inputs:** QPI at neighbouring energies (cheap, genuinely new information; planned with the PI, next);
    longer term, the measured Fourier *phase* of real STM maps (phase-referenced QPI),
    which needs a realistic real-space forward model (T-matrix). Phase computed from the
    band structure is NOT a valid input (it is the answer); phase estimated from the

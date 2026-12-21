@@ -15,6 +15,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from .data import ml_settings, dataset_path, make_dataset, load_ml_data, split_index, transform_input
 from .losses import compute_loss
+from .metrics import flip_shift
 from .model import UNet, count_parameters
 
 
@@ -59,7 +60,6 @@ def train(cfg=None, run=None, epochs=None, mode=None, limit=None, weights=None,
     if mode is not None:
         t["mode"] = mode
     weights = loss_weights(t, weights)
-    support_threshold = t.get("support_threshold", 0.01)
     run = run or ml["run_name"]
     transform = ml["input_transform"]
 
@@ -69,7 +69,6 @@ def train(cfg=None, run=None, epochs=None, mode=None, limit=None, weights=None,
         make_dataset(cfg)
     data = load_ml_data(path)
     tr, va = split_index(data, "train"), split_index(data, "val")
-    k_axis = data["k_axis"]
     if limit:                       # quick smoke test on a few samples
         tr, va = tr[:limit], va[:max(limit // 4, 4)]
 
@@ -79,7 +78,7 @@ def train(cfg=None, run=None, epochs=None, mode=None, limit=None, weights=None,
                           batch_size=t["batch_size"], shuffle=True)
     val_dl = DataLoader(TensorDataset(*tensors(data, va, transform)), batch_size=t["batch_size"])
 
-    model = UNet(**ml["model"]).to(device)
+    model = UNet(**ml["model"], flip_delta=flip_shift(data["k_axis"])).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=t["lr"])
 
     out = run_dir(cfg, run)
@@ -98,7 +97,7 @@ def train(cfg=None, run=None, epochs=None, mode=None, limit=None, weights=None,
         sums, n = {}, 0
         for x, y, x_raw in train_dl:
             x, y, x_raw = x.to(device), y.to(device), x_raw.to(device)
-            loss, parts = compute_loss(model(x), y, x_raw, weights, transform, support_threshold, k_axis)
+            loss, parts = compute_loss(model(x), y, x_raw, weights, transform, model.peak_normalise)
             opt.zero_grad()
             loss.backward()
             opt.step()
@@ -112,7 +111,7 @@ def train(cfg=None, run=None, epochs=None, mode=None, limit=None, weights=None,
         with torch.no_grad():
             for x, y, x_raw in val_dl:
                 x, y, x_raw = x.to(device), y.to(device), x_raw.to(device)
-                loss, parts = compute_loss(model(x), y, x_raw, weights, transform, support_threshold, k_axis)
+                loss, parts = compute_loss(model(x), y, x_raw, weights, transform, model.peak_normalise)
                 for k, v in {"loss": loss, **parts}.items():
                     sums[k] = sums.get(k, 0.0) + v.item() * len(x)
                 n += len(x)

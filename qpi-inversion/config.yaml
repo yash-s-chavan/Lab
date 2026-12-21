@@ -79,17 +79,14 @@ ml:
   model:
     base_channels: 16
     depth: 4
+    symmetric: true          # output forced to p(k) = p(-k) (time reversal); false for magnetic materials
+    peak_normalise: true     # output divided by its max (peaks at 1, like every slice)
   train:
     mode: supervised         # supervised | physics (physics = consistency loss only)
     epochs: 20
     batch_size: 32
     lr: 1.0e-3
     loss_weights: {bce: 1.0, dice: 1.0, physics: 0.0}     # used by mode: supervised
-    # used by mode: physics. Penalties: sparsity (thinner rings), peak (max = 1),
-    # tv (smooth edges), support (dark where the QPI is dark), symmetry (p(k) = p(-k),
-    # stops drift; set 0 for magnetic materials). The physics term is ~1e-4, so useful
-    # penalty weights are small: try 1e-4 ... 1e-2.
-    physics_weights: {physics: 1.0, sparsity: 0.0, peak: 0.0, tv: 0.0, support: 0.0, symmetry: 0.0}
-    support_threshold: 0.01  # input QPI value (C(0) = 1) below which the slice must be dark
+    physics_weights: {physics: 1.0}                        # used by mode: physics
     device: auto             # auto picks cuda > mps (Mac GPU) > cpu
     seed: 0

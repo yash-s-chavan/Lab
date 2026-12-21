@@ -1,7 +1,11 @@
-"""Synthetic training data (numpy only). Two datasets, chosen by ml.dataset / --dataset:
+"""Synthetic training data (numpy only). Datasets, chosen by ml.dataset / --dataset:
     parabolic   circles about k = 0 (Cu(111)-like), below
     graphene    six pockets at the zone corners K/K' (GrapheneGenerator; no circle, no
                 single centre), the first test that the method is not circle-specific
+    mixed       the train + val samples of BOTH sets, for one model that knows both
+                shapes. Training only: a mixed run is evaluated on each set's own
+                test splits (see evaluate.py), so it compares sample-by-sample with
+                the single-shape runs.
 
 Each sample is one (QPI map, slice) pair from the parabolic band
     E(k) = E0 + (hbar^2/2m*) k^2
@@ -168,11 +172,56 @@ def _graphene_splits(ml, cfg, rng):
 
 
 DATASETS = {"parabolic": _parabolic_splits, "graphene": _graphene_splits}
+MIXED = ("parabolic", "graphene")     # the sets combined by ml.dataset: mixed
+
+
+def component_path(cfg, name):
+    """data/ml/<name>.npz for one of the sets (whatever ml.dataset currently says)."""
+    return cfg["_paths"]["data"] / "ml" / f"{name}.npz"
+
+
+def make_mixed_dataset(cfg, verbose=True):
+    """Concatenate the train and val splits of every set in MIXED (made first if missing).
+    Both sets use the same pixel grid layout, so k = 0 sits at the same sub-pixel spot
+    (the symmetric output layer needs that); the circles' k_axis is stored."""
+    parts = []
+    for name in MIXED:
+        path = component_path(cfg, name)
+        if not path.exists():
+            sub = dict(cfg, ml=dict(cfg["ml"], dataset=name))
+            make_dataset(sub, verbose=verbose)
+        parts.append(load_ml_data(path))
+    deltas = {round(float((len(d["k_axis"]) - 1) + 2 * d["k_axis"][0] / (d["k_axis"][1] - d["k_axis"][0])), 6)
+              for d in parts}
+    if len(deltas) != 1:
+        raise ValueError("the mixed sets put k = 0 at different sub-pixel spots")
+    names = ["train", "val"]
+    idx = [np.concatenate([split_index(d, s) for s in names]) for d in parts]
+    label = [np.array([names.index(d["split_names"][j]) for j in d["split"][i]], np.int8)
+             for d, i in zip(parts, idx)]
+    out = dataset_path(cfg)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        out, x=np.concatenate([d["x"][i] for d, i in zip(parts, idx)]),
+        y=np.concatenate([d["y"][i] for d, i in zip(parts, idx)]),
+        split=np.concatenate(label), split_names=np.array(names),
+        k_axis=parts[0]["k_axis"], q_axis=parts[0]["q_axis"],
+        meta_json=np.array(json.dumps({"dataset": "mixed", "components": list(MIXED)})),
+        **{p: np.concatenate([d[p][i] if p in d else np.full(len(i), np.nan)    # older files lack t
+                              for d, i in zip(parts, idx)]) for p in PARAMS})
+    if verbose:
+        for s in names:
+            n = [int((d["split"][i] == d["split_names"].index(s)).sum()) for d, i in zip(parts, idx)]
+            print(f"  {s:10s} " + " + ".join(f"{k} {name}" for k, name in zip(n, MIXED)))
+        print(f"  saved {out}")
+    return out
 
 
 def make_dataset(cfg=None, verbose=True):
     ml, cfg = ml_settings(cfg)
     name = ml["dataset"]
+    if name == "mixed":
+        return make_mixed_dataset(cfg, verbose)
     if name not in DATASETS:
         raise KeyError(f"unknown ml.dataset {name!r}; choose from {sorted(DATASETS)}")
     seed = (ml["data"] if name == "parabolic" else ml[f"data_{name}"]).get("seed", 0)
