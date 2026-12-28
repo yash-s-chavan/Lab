@@ -112,6 +112,19 @@ def mos2(KX, KY, gap=1.80, t=1.1):
     return E, -E
 
 
+@register("Kagome", a_A=5.49, lattice="honeycomb",
+          energies=dict(band="both", start=-1.95, stop=0.95, step=0.05),
+          description="nearest-neighbour kagome (CsV3Sb5-like stand-in): Dirac points, two "
+                      "saddle points with hexagonal contours; flat band at 2t left out")
+def kagome(KX, KY, t=0.5):
+    # three sublattices; bond vectors (half the lattice vectors), oriented so the zone
+    # matches the honeycomb (graphene) one: corners K at |k| = 4 pi / 3
+    Q = (np.cos((SQRT3 * KX + KY) / 4) ** 2 + np.cos((SQRT3 * KX - KY) / 4) ** 2
+         + np.cos(KY / 2) ** 2)
+    root = np.sqrt(np.maximum(4 * Q - 3, 0.0))
+    return -t * (1 - root), -t * (1 + root)          # upper, lower dispersive band
+
+
 # ---------------- square family ----------------
 @register("GaAs", a_A=5.65, lattice="square",
           energies=dict(band="cond", start=0.75, stop=4.00, step=0.05),
@@ -155,6 +168,27 @@ def k_fermi_parabolic(E, m_eff=0.4, E0=-0.45):
                       "(a_A = Cu(111) surface lattice constant, used for unit conversion)")
 def parabolic_cu111(KX, KY, m_eff=0.4, E0=-0.45):
     return E0 + HB2M / m_eff * (KX ** 2 + KY ** 2), None
+
+
+@register("Rashba_BiTeI", native_unit="invA", a_A=4.34, lattice="free",
+          energies=dict(band="both", start=-0.16, stop=0.50, step=0.02),
+          description="giant Rashba spin splitting (BiTeI-like): two concentric rings per "
+                      "energy; below the crossing (E < 0) both rings come from the lower band")
+def rashba_bitei(KX, KY, m_eff=0.19, alpha=3.8):
+    k = np.hypot(KX, KY)
+    free = HB2M / m_eff * k ** 2
+    return free + alpha * k, free - alpha * k        # inner ring, outer ring
+
+
+@register("Bi2Te3_TI", native_unit="invA", a_A=4.38, lattice="free",
+          energies=dict(band="cond", start=0.04, stop=0.44, step=0.01),
+          description="topological-insulator surface state: Dirac cone with hexagonal "
+                      "warping (Fu 2009), a concave six-pointed snowflake at higher energy")
+def bi2te3_ti(KX, KY, v=2.55, lam=250.0):
+    # E^2 = (v k)^2 + (lam k^3 cos 3theta)^2, and k^3 cos 3theta = kx^3 - 3 kx ky^2
+    warp = lam * (KX ** 3 - 3 * KX * KY ** 2)
+    E = np.sqrt((v * np.hypot(KX, KY)) ** 2 + warp ** 2)
+    return E, -E
 
 
 def summary():

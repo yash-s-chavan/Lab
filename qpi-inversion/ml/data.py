@@ -2,6 +2,8 @@
     parabolic   circles about k = 0 (Cu(111)-like), below
     graphene    six pockets at the zone corners K/K' (GrapheneGenerator; no circle, no
                 single centre), the first test that the method is not circle-specific
+    bands       random tight-binding bands on random lattices, random zoom (ml/bands.py):
+                varied on purpose, to learn the general QPI -> contour rule
     mixed       the train + val samples of BOTH sets, for one model that knows both
                 shapes. Training only: a mixed run is evaluated on each set's own
                 test splits (see evaluate.py), so it compares sample-by-sample with
@@ -33,7 +35,8 @@ from qpipe.slicing import lorentzian
 from qpipe.qpi import autocorrelate, block_average, downsample_axis, q_axis
 
 SPLITS = ("train", "val", "test", "ood_small", "ood_large", "cu111")
-PARAMS = ("kF", "m_eff", "E0", "E", "eta", "t")   # NaN where a dataset has no such parameter
+PARAMS = ("kF", "m_eff", "E0", "E", "eta", "t",   # NaN where a dataset has no such parameter
+          "k_half", "lattice", "n_bands")         # bands set only
 
 
 def ml_settings(cfg=None):
@@ -171,7 +174,17 @@ def _graphene_splits(ml, cfg, rng):
     yield gen, d
 
 
-DATASETS = {"parabolic": _parabolic_splits, "graphene": _graphene_splits}
+def _bands_splits(ml, cfg, rng):
+    from .bands import BandsGenerator
+    d = ml["data_bands"]
+    gen = BandsGenerator(d)
+    for s in gen.splits:
+        x, y, prm = gen.split(s, d, rng)
+        yield s, x, y, prm
+    yield gen, d
+
+
+DATASETS = {"parabolic": _parabolic_splits, "graphene": _graphene_splits, "bands": _bands_splits}
 MIXED = ("parabolic", "graphene")     # the sets combined by ml.dataset: mixed
 
 
@@ -236,7 +249,7 @@ def make_dataset(cfg=None, verbose=True):
         names.append(s)
         xs.append(x); ys.append(y); labels.append(np.full(len(x), len(names) - 1, np.int8))
         for p in PARAMS:
-            params[p].append(prm[p])
+            params[p].append(prm[p] if p in prm else np.full(len(x), np.nan))
         if verbose:
             size = (f"kF {prm['kF'].min():.3f}..{prm['kF'].max():.3f} 1/Å" if name == "parabolic"
                     else f"E {prm['E'].min():.2f}..{prm['E'].max():.2f} eV")

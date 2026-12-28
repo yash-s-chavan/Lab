@@ -113,7 +113,7 @@ if not runs:                              # no ML runs yet: the animations still
     render_animations()
     st.stop()
 
-run = st.sidebar.selectbox("Run", runs)
+run = st.sidebar.selectbox("Run", runs, format_func=L.run_label)
 r = results(run)
 cfg = r["config"]
 rng = L.train_range(r)
@@ -155,7 +155,7 @@ with tabs[0]:
 # ------------------------------------------------------------------ explorer
 with tabs[1]:
     c1, c2 = st.columns(2)
-    split = c1.selectbox("Set", r["split_names"], index=r["split_names"].index("test"),
+    split = c1.selectbox("Set", r["split_names"], index=L.default_split(r),
                          format_func=set_label)
     sort = c2.selectbox("Order by", ["k_F", "worst radius error", "worst contour overlap", "most drift"]
                         if circles else ["energy", "worst contour overlap", "most drift"])
@@ -194,15 +194,16 @@ with tabs[2]:
         st.info("Needs two evaluated runs.")
     else:
         c1, c2, c3 = st.columns(3)
-        ra_name = c1.selectbox("Run A", runs, index=runs.index(run))
+        ra_name = c1.selectbox("Run A", runs, index=runs.index(run), format_func=L.run_label)
         ra = results(ra_name)
         same = [x for x in runs if x != ra_name and L.dataset_name(results(x)) == L.dataset_name(ra)]
-        rb_name = c2.selectbox("Run B", same, help="only runs trained on the same dataset")
+        rb_name = c2.selectbox("Run B", same, help="only runs trained on the same dataset",
+                               format_func=L.run_label)
     if len(runs) >= 2 and not same:
         st.info(f"No other run on the {L.dataset_name(ra)} dataset.")
     elif len(runs) >= 2:
         rb = results(rb_name)
-        csplit = c3.selectbox("Set", ra["split_names"], index=ra["split_names"].index("test"),
+        csplit = c3.selectbox("Set", ra["split_names"], index=L.default_split(ra),
                               format_func=set_label, key="cmp_split")
         ia, ib = L.common_indices(ra, rb, csplit)
         if not len(ia):
@@ -232,7 +233,7 @@ with tabs[2]:
 with tabs[3]:
     show(F.kf_histogram, r)
     picks = []
-    for s in ("ood_small", "test", "cu111", "ood_large"):
+    for s in ("ood_small", "test", "cu111", "ood_large", "sweep"):
         if L.split_mask(r, s).any():
             o = L.sample_order(r, s, "size")
             picks.append(o[len(o) // 2])

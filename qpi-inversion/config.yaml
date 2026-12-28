@@ -50,7 +50,7 @@ materials:
 # Machine learning (python -m ml ...). Stage 1: parabolic band (circles).
 # All k values in 1/Å.
 ml:
-  dataset: parabolic         # parabolic | graphene  (or --dataset on the command line)
+  dataset: parabolic         # parabolic | graphene | bands | mixed  (or --dataset on the command line)
   run_name: circles_supervised
   input_transform: sqrt      # sqrt | log | none  (compresses the bright q = 0 peak)
   data:
@@ -75,6 +75,15 @@ ml:
     t: [2.5, 3.0]            # random hopping (eV); real graphene ~2.7
     eta: [0.10, 0.30]        # Lorentzian width (eV); ~1-3 fine pixels across the line
     n: {train: 2000, val: 200, test: 200, ood_small: 150, ood_large: 150}
+    seed: 0
+  data_bands:                # random tight-binding bands, random lattice/zoom (ml/bands.py); k in units of 1/a
+    n_out: 128
+    n_calc: 256
+    k_half: [2.0, 6.5]       # random window per sample (square zone edge = pi, triangular corner = 4.19)
+    quantile: [0.03, 0.97]   # energy = this quantile of the band over the window
+    p_two_bands: 0.3         # chance of a second band (nested contours)
+    lit_fraction: [0.0015, 0.2]   # reject slices with no real contour or mostly filled
+    n: {train: 5000, val: 300, test: 300}
     seed: 0
   model:
     base_channels: 16
