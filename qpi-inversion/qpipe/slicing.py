@@ -28,6 +28,9 @@ def select_band(material, E_cond, E_val, band):
         if E_val is None:
             raise ValueError(f"{material.name} has no valence band in this model")
         return E_val
+    if band == "both":
+        raise ValueError(f"{material.name} sweeps both bands at once; the pipeline slices one "
+                         "band (set energies.band to cond or val), `python -m ml apply` does both")
     raise ValueError(f"band must be 'cond' or 'val', got {band!r}")
 
 

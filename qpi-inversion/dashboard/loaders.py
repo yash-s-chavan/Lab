@@ -37,11 +37,18 @@ SPLIT_LABELS = {
 
 
 def list_runs(runs_dir=RUNS):
-    """Runs that have been evaluated (have results.npz), newest first."""
+    """Runs that have been evaluated (have results.npz): labelled runs first, then newest first."""
     if not runs_dir.exists():
         return []
     runs = [p for p in runs_dir.iterdir() if (p / "results.npz").exists()]
-    return [p.name for p in sorted(runs, key=lambda p: p.stat().st_mtime, reverse=True)]
+    runs = sorted(runs, key=lambda p: p.stat().st_mtime, reverse=True)
+    return sorted([p.name for p in runs], key=lambda name: run_label(name, runs_dir) == name)   # labelled (False) first
+
+
+def run_label(run, runs_dir=RUNS):
+    """Name shown in the run pickers: the "label" in the run's config.json (e.g. "TEST · ..."),
+    else the folder name. The folder itself is never renamed."""
+    return _json(runs_dir / run / "config.json", {}).get("label") or run
 
 
 def load_results(run, runs_dir=RUNS):
@@ -66,6 +73,13 @@ def split_mask(r, split):
     if split not in r["split_names"]:              # e.g. graphene runs have no cu111 set
         return np.zeros(len(r["split"]), bool)
     return r["split"] == r["split_names"].index(split)
+
+
+def default_split(r):
+    """Position of the set the dashboard opens on: 'test', else the first one
+    (a material sweep from `python -m ml apply` has only 'sweep')."""
+    names = list(r["split_names"])
+    return names.index("test") if "test" in names else 0
 
 
 def is_circles(r):
